@@ -804,6 +804,7 @@ private fun NocturneAccountRow(
 // ditambah tombol ⋮ untuk menu akun (foto/nama/titel/reset/hapus).
 // Ketuk = detail sheet (dari AccountsPage), tahan lama = menu.
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun NocturneAccountListRow(
     account: MuseAccount,
     isWarmInRam: Boolean,
@@ -1067,10 +1068,9 @@ private fun AccountsPage(
         val id = draggingId ?: return null
         val layoutInfo = gridState.layoutInfo
         val dragged = layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return null
-        val draggedCenter = Offset(
-            x = dragged.offset.x + dragged.size.width / 2f + dragOffset.x,
-            y = dragged.offset.y + dragged.size.height / 2f + dragOffset.y
-        )
+        // Mused v0.1.1: daftar satu kolom — LazyListItemInfo hanya
+        // punya offset (Int, px vertikal) dan size (Int, tinggi px).
+        val draggedCenter = dragged.offset + dragged.size / 2f + dragOffset.y
         val currentIndex = displayAccounts.indexOfFirst { it.id == id }
         if (currentIndex < 0) return null
         val candidates = layoutInfo.visibleItemsInfo.filter {
@@ -1079,17 +1079,14 @@ private fun AccountsPage(
         }
         if (candidates.isEmpty()) return null
         val hit = candidates.firstOrNull { item ->
-            draggedCenter.x in item.offset.x.toFloat()..(item.offset.x + item.size.width).toFloat() &&
-                draggedCenter.y in item.offset.y.toFloat()..(item.offset.y + item.size.height).toFloat()
+            draggedCenter in item.offset.toFloat()..(item.offset + item.size).toFloat()
         } ?: candidates.minByOrNull { item ->
-            val cx = item.offset.x + item.size.width / 2f
-            val cy = item.offset.y + item.size.height / 2f
-            (draggedCenter.x - cx) * (draggedCenter.x - cx) + (draggedCenter.y - cy) * (draggedCenter.y - cy)
+            val center = item.offset + item.size / 2f
+            (draggedCenter - center) * (draggedCenter - center)
         }?.takeIf { item ->
-            val cx = item.offset.x + item.size.width / 2f
-            val cy = item.offset.y + item.size.height / 2f
-            val candidateDistSq = (draggedCenter.x - cx) * (draggedCenter.x - cx) + (draggedCenter.y - cy) * (draggedCenter.y - cy)
-            val selfDistSq = dragOffset.x * dragOffset.x + dragOffset.y * dragOffset.y
+            val center = item.offset + item.size / 2f
+            val candidateDistSq = (draggedCenter - center) * (draggedCenter - center)
+            val selfDistSq = dragOffset.y * dragOffset.y
             candidateDistSq < selfDistSq
         } ?: return null
         val target = displayAccounts.indexOfFirst { it.id == hit.key }
@@ -1602,8 +1599,8 @@ private fun AccountsPage(
                                         displayAccounts.add(target, item)
                                         if (draggedInfo != null && targetInfo != null) {
                                             dragOffset -= Offset(
-                                                x = (targetInfo.offset.x - draggedInfo.offset.x).toFloat(),
-                                                y = (targetInfo.offset.y - draggedInfo.offset.y).toFloat()
+                                                0f,
+                                                (targetInfo.offset - draggedInfo.offset).toFloat()
                                             )
                                         }
                                     }
