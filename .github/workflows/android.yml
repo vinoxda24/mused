@@ -17,8 +17,6 @@ jobs:
       - run: gradle assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-multi-release-unsigned
+          name: mused-release-unsigned
           path: |
-            app/build/outputs/apk/muse/release/app-muse-release-unsigned.apk
-            app/build/outputs/apk/pandora/release/app-pandora-release-unsigned.apk
-            app/build/outputs/apk/mus/release/app-mus-release-unsigned.apk
+            app/build/outputs/apk/mused/release/app-mused-release-unsigned.apk

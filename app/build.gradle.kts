@@ -14,15 +14,15 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.multimuse.ai"
+    namespace = "com.mused.multi"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.multimuse.ai"
+        applicationId = "com.mused.multi"
         minSdk = 26
         targetSdk = 34
-        versionCode = 240
-        versionName = "1.9.201"
+        versionCode = 1
+        versionName = "0.1.0"
     }
 
     signingConfigs {
@@ -59,25 +59,14 @@ android {
         jvmTarget = "17"
     }
 
-    // v1.9.155: flavor Pandora (@Paduka: "Package dengan nama
-    // Pandora") — app terpisah com.pandora.multi, bisa install
-    // berdampingan; flavor muse tetap com.multimuse.ai.
+    // Mused v0.1.0: satu flavor saja — app terpisah
+    // com.mused.multi, bisa install berdampingan dengan Muse Multi.
     flavorDimensions += "app"
     productFlavors {
-        create("muse") {
+        create("mused") {
             dimension = "app"
-            applicationId = "com.multimuse.ai"
-            resValue("string", "app_name", "Muse Multi")
-        }
-        create("mus") {
-            dimension = "app"
-            applicationId = "com.mus.multi"
-            resValue("string", "app_name", "M US")
-        }
-        create("pandora") {
-            dimension = "app"
-            applicationId = "com.pandora.multi"
-            resValue("string", "app_name", "Pandora")
+            applicationId = "com.mused.multi"
+            resValue("string", "app_name", "Mused")
         }
     }
 

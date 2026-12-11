@@ -1,9 +1,9 @@
-# Muse Multi
+# Mused
 
 Aplikasi Android untuk mengelola beberapa akun Muse dalam satu aplikasi dan
-membuat grup diskusi antar-akun.
+membuat grup diskusi antar-akun — dengan UI Nocturne (obsidian + champagne gold).
 
-![Screenshot Muse Multi](docs/screenshot-akun.jpg)
+![Screenshot Mused](docs/screenshot-akun.jpg)
 
 ## Fitur
 
