@@ -35,7 +35,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,13 @@ fun MonitorPage(
     val totalOpens = remember(accounts) { accounts.sumOf { it.openCount } }
     val totalDurationSeconds = remember(accounts) { accounts.sumOf { it.totalSessionSeconds } }
 
+    var toolQuery by remember { mutableStateOf("") }
+    var toolFilter by remember { mutableStateOf("Semua") }
+    val showSection: (String) -> Boolean = { key ->
+        (toolFilter == "Semua" || toolFilter == key) &&
+        (toolQuery.isBlank() || key.contains(toolQuery.trim(), ignoreCase = true))
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -77,53 +86,89 @@ fun MonitorPage(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item(key = "monitor_header", contentType = "header") {
-            MonitorHeaderBlock(
-                eyebrow = "KONEKSI & SISTEM",
-                title = "TOOLS",
-                telemetry = telemetry,
-                onRefresh = onRefreshTelemetry
+        item(key = "tools_header", contentType = "header") {
+            // Mused v0.1.1: header editorial simulasi Nocturne.
+            NocturneHeader(
+                kicker = "HUBUNGKAN TOOLS",
+                titleFirst = "Tools ",
+                titleGold = "Muse",
+                rightText = "${accounts.size}"
             )
         }
 
-        item(key = "meta_strip", contentType = "meta_strip") {
-            MonitorMetaStrip(
-                accountsCount = accounts.size,
-                telemetry = telemetry
+        item(key = "tools_search", contentType = "search") {
+            NocturneSearchPill(
+                query = toolQuery,
+                onQueryChange = { toolQuery = it },
+                placeholder = "Cari tools atau kategori…"
             )
         }
 
-        item(key = "hero_summary", contentType = "hero_summary") {
-            HeroSessionSummaryCard(
-                totalAccounts = accounts.size,
-                activeCount = activeCount,
-                newCount = newCount,
-                totalOpens = totalOpens,
-                totalDurationSeconds = totalDurationSeconds,
-                cookieCount = telemetry.cookieProfileCount
-            )
+        item(key = "tools_filter", contentType = "filter") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                listOf("Semua", "Koneksi", "Data", "Sistem").forEach { label ->
+                    NocturneFilterChip(
+                        label = label,
+                        selected = toolFilter == label,
+                        onClick = { toolFilter = label }
+                    )
+                }
+            }
         }
 
-        item(key = "agent_ops", contentType = "agent_ops") {
-            AccountOpsSummaryCard(accounts = accounts)
+        if (showSection("Koneksi")) {
+            item(key = "tools_koneksi_head", contentType = "section_header") {
+                NocturneSectionHeader(title = "Koneksi")
+            }
+            item(key = "meta_strip", contentType = "meta_strip") {
+                MonitorMetaStrip(
+                    accountsCount = accounts.size,
+                    telemetry = telemetry
+                )
+            }
+            item(key = "telemetry_grid", contentType = "telemetry_grid") {
+                TelemetryKpiGrid(
+                    telemetry = telemetry,
+                    onProbeClick = onRefreshTelemetry
+                )
+            }
         }
 
-        item(key = "hero_activity", contentType = "hero_activity") {
-            HeroActivityAndDistributionCard(
-                accounts = accounts,
-                dailyActivity = dailyActivity
-            )
+        if (showSection("Data")) {
+            item(key = "tools_data_head", contentType = "section_header") {
+                NocturneSectionHeader(title = "Data")
+            }
+            item(key = "agent_ops", contentType = "agent_ops") {
+                AccountOpsSummaryCard(accounts = accounts)
+            }
+            item(key = "account_quotas", contentType = "account_quotas") {
+                AccountQuotaSummaryCard(accounts = accounts)
+            }
         }
 
-        item(key = "telemetry_grid", contentType = "telemetry_grid") {
-            TelemetryKpiGrid(
-                telemetry = telemetry,
-                onProbeClick = onRefreshTelemetry
-            )
-        }
-
-        item(key = "account_quotas", contentType = "account_quotas") {
-            AccountQuotaSummaryCard(accounts = accounts)
+        if (showSection("Sistem")) {
+            item(key = "tools_sistem_head", contentType = "section_header") {
+                NocturneSectionHeader(title = "Sistem")
+            }
+            item(key = "hero_summary", contentType = "hero_summary") {
+                HeroSessionSummaryCard(
+                    totalAccounts = accounts.size,
+                    activeCount = activeCount,
+                    newCount = newCount,
+                    totalOpens = totalOpens,
+                    totalDurationSeconds = totalDurationSeconds,
+                    cookieCount = telemetry.cookieProfileCount
+                )
+            }
+            item(key = "hero_activity", contentType = "hero_activity") {
+                HeroActivityAndDistributionCard(
+                    accounts = accounts,
+                    dailyActivity = dailyActivity
+                )
+            }
         }
     }
 }

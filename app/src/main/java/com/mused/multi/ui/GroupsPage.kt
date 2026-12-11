@@ -179,6 +179,9 @@ fun GroupsPage(
     onOpenPrivateSender: (String, MuseAccount?) -> Unit = { _, _ -> },
     onChangeAccountPhoto: (MuseAccount, String) -> Unit = { _, _ -> },
     onChangeSenderPhoto: (String, String) -> Unit = { _, _ -> },
+    // Mused v0.1.1: Broadcast dari layar Grup ke akun terpilih, kunci
+    // threading sama seperti Akun: "acc:<id>" (lihat AccountsPage).
+    onBroadcastPrivate: (List<String>, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var openGroupId by remember { mutableStateOf(groups.firstOrNull { it.pinned && it.privateAccountId == null }?.id) }
@@ -260,6 +263,7 @@ fun GroupsPage(
             onCreateClick = { showCreate = true },
             onToggleGroupPin = onToggleGroupPin,
             onUpdateGroup = onUpdateGroup,
+            onBroadcastPrivate = onBroadcastPrivate,
             modifier = modifier
         )
     }
@@ -277,6 +281,7 @@ fun GroupsPage(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun GroupListView(
     accounts: List<MuseAccount>,
     groups: List<LocalGroup>,
@@ -285,17 +290,29 @@ private fun GroupListView(
     onCreateClick: () -> Unit,
     onToggleGroupPin: (LocalGroup) -> Unit,
     onUpdateGroup: (LocalGroup, String, List<String>) -> Unit,
+    onBroadcastPrivate: (List<String>, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var menuGroup by remember { mutableStateOf<LocalGroup?>(null) }
     var editGroup by remember { mutableStateOf<LocalGroup?>(null) }
     var groupQuery by remember { mutableStateOf("") }
     var showGroupSearch by remember { mutableStateOf(false) }
-    val visibleGroups = groups.filter { it.privateAccountId == null }.filter { group ->
-        val query = groupQuery.trim()
-        query.isEmpty() || group.name.contains(query, ignoreCase = true) ||
-            accounts.any { it.id in group.memberIds && it.label.contains(query, ignoreCase = true) } ||
-            messages.lastOrNull { it.groupId == group.id }?.text?.contains(query, ignoreCase = true) == true
+    // Mused v0.1.1: chip ruangan simulasi — null = semua ruangan,
+    // kalau tidak null daftar hanya menampilkan ruangan itu.
+    var selectedRoomId by remember { mutableStateOf<String?>(null) }
+    // Mused v0.1.1: Broadcast simulasi — chip akun + textarea.
+    var broadcastSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var broadcastText by remember { mutableStateOf("") }
+    val pinContext = LocalContext.current
+    val roomGroups = groups.filter { it.privateAccountId == null }
+    val visibleGroups = roomGroups.filter { group ->
+        (selectedRoomId == null || group.id == selectedRoomId) &&
+        run {
+            val query = groupQuery.trim()
+            query.isEmpty() || group.name.contains(query, ignoreCase = true) ||
+                accounts.any { it.id in group.memberIds && it.label.contains(query, ignoreCase = true) } ||
+                messages.lastOrNull { it.groupId == group.id }?.text?.contains(query, ignoreCase = true) == true
+        }
     }
     LazyColumn(
         modifier = modifier
@@ -310,79 +327,87 @@ private fun GroupListView(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "groups_header", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "GRUP",
-                    style = MaterialTheme.typography.labelMedium,
-                    // v1.9.29: label eyebrow GRUP kuning, sama seperti
-                    // CONSOLE/TELEMETRY/RUNTIME.
-                    color = MuseColors.Yellow,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            // Mused v0.1.1: header editorial simulasi Nocturne.
+            NocturneHeader(
+                kicker = "GRUP DISKUSI",
+                titleFirst = "Grup ",
+                titleGold = "Diskusi",
+                rightText = "${roomGroups.size}"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        showGroupSearch = !showGroupSearch
+                        if (!showGroupSearch) groupQuery = ""
+                    },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.5.dp, MuseColors.Teal),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.size(44.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Grup",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MuseColors.TextPrimary
-                        )
-                        Text(
-                            text = "Papan chat lokal per kelompok akun",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MuseColors.TextSecondary
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Cari grup",
+                            tint = MuseColors.Teal,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Surface(
+                }
+                Surface(
+                    onClick = onCreateClick,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MuseColors.Pill,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Buat Grup",
+                            tint = MuseColors.OnPill,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Buat Grup",
+                            color = MuseColors.OnPill,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            // Mused v0.1.1: chip ruangan simulasi — ketuk nama ruangan
+            // untuk menyaring daftar ke ruangan itu, ketuk lagi batal.
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp)
+            ) {
+                item(key = "room_all") {
+                    NocturneFilterChip(
+                        label = "Semua ruangan",
+                        selected = selectedRoomId == null,
+                        onClick = { selectedRoomId = null }
+                    )
+                }
+                items(roomGroups, key = { "room_${it.id}" }) { room ->
+                    NocturneFilterChip(
+                        label = room.name,
+                        selected = selectedRoomId == room.id,
                         onClick = {
-                            showGroupSearch = !showGroupSearch
-                            if (!showGroupSearch) groupQuery = ""
-                        },
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.5.dp, MuseColors.Teal),
-                        shadowElevation = 0.dp,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Cari grup",
-                                tint = MuseColors.Teal,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            selectedRoomId = if (selectedRoomId == room.id) null else room.id
                         }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Surface(
-                        onClick = onCreateClick,
-                        shape = RoundedCornerShape(18.dp),
-                        color = MuseColors.Teal,
-                        border = BorderStroke(2.dp, MuseColors.OnTeal),
-                        shadowElevation = 4.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Buat Grup",
-                                tint = MuseColors.OnTeal,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Buat Grup",
-                                color = MuseColors.OnTeal,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -469,6 +494,97 @@ private fun GroupListView(
                 )
             }
         }
+
+        // Mused v0.1.1: Broadcast simulasi — chip akun + textarea +
+        // tombol emas. Kunci threading sama seperti Akun: "acc:<id>".
+        item(key = "groups_broadcast", contentType = "broadcast") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NocturneSectionHeader(title = "Broadcast")
+                Text(
+                    text = "Satu perintah, terkirim ke banyak Muse sekaligus.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MuseColors.TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NocturneFilterChip(
+                        label = "Semua akun",
+                        selected = broadcastSelected.contains("ALL"),
+                        onClick = {
+                            broadcastSelected = if (broadcastSelected.contains("ALL")) emptySet() else setOf("ALL")
+                        }
+                    )
+                    accounts.forEach { account ->
+                        val key = "acc:${account.id}"
+                        NocturneFilterChip(
+                            label = account.label,
+                            selected = broadcastSelected.contains(key),
+                            onClick = {
+                                broadcastSelected = if (broadcastSelected.contains(key)) {
+                                    broadcastSelected - key
+                                } else {
+                                    (broadcastSelected - "ALL") + key
+                                }
+                            }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = broadcastText,
+                    onValueChange = { broadcastText = it },
+                    placeholder = { Text("Tulis perintah untuk semua Muse terpilih…") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MuseColors.Teal,
+                        unfocusedBorderColor = MuseColors.Teal.copy(alpha = 0.4f),
+                        focusedContainerColor = Color.White.copy(alpha = 0.03f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
+                        focusedTextColor = MuseColors.TextPrimary,
+                        unfocusedTextColor = MuseColors.TextPrimary,
+                        cursorColor = MuseColors.Teal
+                    )
+                )
+                val broadcastKeys = if (broadcastSelected.contains("ALL")) {
+                    accounts.map { "acc:${it.id}" }
+                } else {
+                    broadcastSelected.filter { it.startsWith("acc:") }
+                }
+                val canBroadcast = broadcastText.isNotBlank() && broadcastKeys.isNotEmpty()
+                Surface(
+                    onClick = {
+                        if (!canBroadcast) return@Surface
+                        onBroadcastPrivate(broadcastKeys, broadcastText.trim())
+                        Toast.makeText(
+                            pinContext,
+                            "Broadcast dikirim ke ${broadcastKeys.size} akun",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        broadcastText = ""
+                        broadcastSelected = emptySet()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (canBroadcast) MuseColors.Pill else Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Kirim Broadcast",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (canBroadcast) MuseColors.OnPill else MuseColors.TextMuted
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (editGroup != null) {
@@ -499,17 +615,16 @@ internal fun GroupCard(
     onPinClick: () -> Unit,
     onEditClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MuseColors.SurfaceWhite,
-        border = BorderStroke(1.dp, MuseColors.BorderSubtle),
-        shadowElevation = 2.dp
+    // Mused v0.1.1: baris grup tanpa kartu gaya simulasi Nocturne.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -555,8 +670,13 @@ internal fun GroupCard(
                     )
                 }
                 Text(
-                    text = "${members.size} anggota" +
-                        (lastMessage?.let { " • ${formatTime(it.epochMs)}" } ?: ""),
+                    text = "${members.size} anggota • " + when {
+                        group.transportMode == "bridge" -> "Bridge aktif"
+                        group.transportMode == "realtime" -> "SKY aktif"
+                        group.qaMode -> "Tanya Jawab"
+                        group.relayEnabled -> "Rotasi siap"
+                        else -> "Grup lokal"
+                    } + (lastMessage?.let { " • ${formatTime(it.epochMs)}" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MuseColors.TextMuted
                 )
@@ -566,16 +686,6 @@ internal fun GroupCard(
                     color = MuseColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                RoleBadge(
-                    text = when {
-                        group.transportMode == "bridge" -> "Bridge aktif"
-                        group.transportMode == "realtime" -> "SKY aktif"
-                        group.qaMode -> "Tanya Jawab"
-                        group.relayEnabled -> "Rotasi siap"
-                        else -> "Grup lokal"
-                    }
                 )
             }
             Box {
@@ -619,6 +729,12 @@ internal fun GroupCard(
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.06f))
+        )
     }
 }
 
@@ -987,16 +1103,18 @@ private fun GroupChatView(
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        // v1.9.194: tengah persis layar — kontrol kiri/kanan overlay,
-        // foto/nama/rincian tidak lagi bergeser oleh ikon kanan.
-        Box(
+        // Mused v0.1.1: header horizontal gaya simulasi — kembali,
+        // foto, nama + rincian, aksi kanan; bukan lagi vertikal tengah.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.align(Alignment.CenterStart)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1004,14 +1122,6 @@ private fun GroupChatView(
                     tint = MuseColors.Teal
                 )
             }
-            // v1.9.189: format tengah vertikal — foto, nama, rincian.
-            Box(
-                modifier = Modifier.align(Alignment.Center),
-                contentAlignment = Alignment.Center
-            ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
             if (group.privateAccountId == null) {
                 AccountAvatar(
                     account = null,
@@ -1029,151 +1139,145 @@ private fun GroupChatView(
                     },
                     onLongClick = { groupTitleMenu = true }
                 )
-                Spacer(modifier = Modifier.height(4.dp))
             }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .combinedClickable(
-                        onClick = {},
-                        onLongClick = {
-                            if (group.privateAccountId == null) groupTitleMenu = true
-                        }
-                    )
-            ) {
-                Text(
-                    text = group.name,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp,
-                    color = MuseColors.TealInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            Box(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                if (group.privateAccountId == null) groupTitleMenu = true
+                            }
+                        )
                 ) {
                     Text(
-                        text = if (group.privateAccountId != null) "chat pribadi"
-                            else "${members.size} anggota • " +
-                            (if (group.transportMode == "bridge") "bridge" else if (group.transportMode == "realtime") "SKY" else if (group.relayEnabled) "rotasi" else "grup lokal"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MuseColors.TealInk
+                        text = group.name,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = MuseColors.TealInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    // v1.9.11: indikator status rotasi di samping tulisan mode —
-                    // tosca bila rotasi / mode otomatis sedang jalan, abu-abu
-                    // bila mati. Ketuk untuk membangunkan semua anggota grup.
-                    // v1.9.130: sembunyi di mode Bridge (tidak berfungsi di sana).
-                    if (group.transportMode != "bridge" &&
-                        group.transportMode != "realtime") Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clickable { onWakeAll() },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
+                        Text(
+                            text = if (group.privateAccountId != null) "chat pribadi"
+                                else "${members.size} anggota • " +
+                                (if (group.transportMode == "bridge") "bridge" else if (group.transportMode == "realtime") "SKY" else if (group.relayEnabled) "rotasi" else "grup lokal"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MuseColors.TealInk
+                        )
+                        // v1.9.11: indikator status rotasi di samping tulisan mode.
+                        // v1.9.130: sembunyi di mode Bridge.
+                        if (group.transportMode != "bridge" &&
+                            group.transportMode != "realtime") Box(
                             modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (relayRunning || autoRunning) MuseColors.Teal
-                                    else MuseColors.TextMuted
-                                )
-                                .border(1.5.dp, MuseColors.CanvasBg, CircleShape)
-                        )
-                    }
-                }
-            }
-            }
-            DropdownMenu(
-                expanded = groupTitleMenu,
-                onDismissRequest = { groupTitleMenu = false },
-                containerColor = MuseColors.CanvasBg
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Ganti PP") },
-                    onClick = {
-                        groupTitleMenu = false
-                        groupPhotoPicker.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                                .size(24.dp)
+                                .clickable { onWakeAll() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (relayRunning || autoRunning) MuseColors.Teal
+                                        else MuseColors.TextMuted
+                                    )
+                                    .border(1.5.dp, MuseColors.CanvasBg, CircleShape)
                             )
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = groupTitleMenu,
+                    onDismissRequest = { groupTitleMenu = false },
+                    containerColor = MuseColors.CanvasBg
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Ganti PP") },
+                        onClick = {
+                            groupTitleMenu = false
+                            groupPhotoPicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = MuseColors.TextSecondary)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("edit nama") },
+                        onClick = { groupTitleMenu = false; editGroupMode = "nama" },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = MuseColors.TextSecondary)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit anggota") },
+                        onClick = { groupTitleMenu = false; editGroupMode = "anggota" },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = MuseColors.TextSecondary)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Hapus grup") },
+                        onClick = { groupTitleMenu = false; confirmDelete = true },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Close, contentDescription = null, tint = MuseColors.DangerRed)
+                        }
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = { showTaskDialog = true },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.size(14.dp).clip(CircleShape).background(taskDotColor)
                         )
+                    }
+                }
+                // v1.9.130: pencarian tanpa border/background; titik tugas,
+                // pencarian, dan setting dirapatkan.
+                Surface(
+                    onClick = {
+                        showChatSearch = !showChatSearch
+                        if (!showChatSearch) chatQuery = ""
                     },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = MuseColors.TextSecondary)
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Cari di grup ini",
+                            tint = MuseColors.Teal,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                )
-                DropdownMenuItem(
-                    text = { Text("edit nama") },
-                    onClick = { groupTitleMenu = false; editGroupMode = "nama" },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = MuseColors.TextSecondary)
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Edit anggota") },
-                    onClick = { groupTitleMenu = false; editGroupMode = "anggota" },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Groups, contentDescription = null, tint = MuseColors.TextSecondary)
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Hapus grup") },
-                    onClick = { groupTitleMenu = false; confirmDelete = true },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Close, contentDescription = null, tint = MuseColors.DangerRed)
-                    }
-                )
-            }
-            }
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-            Surface(
-                onClick = { showTaskDialog = true },
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier.size(14.dp).clip(CircleShape).background(taskDotColor)
-                    )
                 }
-            }
-            // v1.9.130: pencarian tanpa border/background; titik tugas,
-            // pencarian, dan setting dirapatkan.
-            Surface(
-                onClick = {
-                    showChatSearch = !showChatSearch
-                    if (!showChatSearch) chatQuery = ""
-                },
-                shape = CircleShape,
-                color = Color.Transparent,
-                shadowElevation = 0.dp,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+                IconButton(
+                    onClick = { relayPanelExpanded = !relayPanelExpanded },
+                    modifier = Modifier.size(36.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Cari di grup ini",
-                        tint = MuseColors.Teal,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Pengaturan rotasi",
+                        tint = MuseColors.Teal
                     )
                 }
-            }
-            IconButton(
-                onClick = { relayPanelExpanded = !relayPanelExpanded },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Pengaturan rotasi",
-                    tint = MuseColors.Teal
-                )
-            }
             }
         }
 
@@ -2810,7 +2914,7 @@ private fun MessageBubble(
     val quoteText = parsedQuote?.quotedText ?: message.replyToText
     val messageModifier = Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
+        .clip(RoundedCornerShape(19.dp))
         .background(if (selected) MuseColors.TealBg else Color.Transparent)
         .combinedClickable(
             onClick = { if (selectionMode) onToggleSelect(message) },
@@ -2904,10 +3008,12 @@ private fun MessageBubble(
                             bottomStart = 4.dp,
                             bottomEnd = 18.dp
                         ) else RoundedCornerShape(
-                            topStart = 4.dp,
-                            topEnd = 18.dp,
-                            bottomStart = 18.dp,
-                            bottomEnd = 18.dp
+                            // Mused v0.1.1: radius bubble simulasi — 19dp,
+                            // ekor 7dp di bawah kiri (pengirim lain).
+                            topStart = 19.dp,
+                            topEnd = 19.dp,
+                            bottomStart = 7.dp,
+                            bottomEnd = 19.dp
                         ),
                         color = if (telegram) Color(0xFF182533) else MuseColors.SurfaceWhite,
                         border = if (telegram) null else BorderStroke(1.5.dp, MuseColors.Teal)
@@ -2996,10 +3102,12 @@ private fun MessageBubble(
             if (displayText.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = 18.dp,
-                        bottomEnd = 4.dp
+                        // Mused v0.1.1: radius bubble simulasi — 19dp,
+                        // ekor 7dp di bawah kanan (pesan sendiri).
+                        topStart = 19.dp,
+                        topEnd = 19.dp,
+                        bottomStart = 19.dp,
+                        bottomEnd = 7.dp
                     ),
                     color = if (telegram) Color(0xFF2B5278) else MuseColors.Teal,
                     border = if (telegram) null else BorderStroke(1.5.dp, MuseColors.Teal)
@@ -3670,14 +3778,15 @@ private fun GroupComposer(
                     Text("Tulis pesan grup...")
                 },
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(24.dp),
+                // Mused v0.1.1: composer pill simulasi (radius 999).
+                shape = RoundedCornerShape(999.dp),
                 maxLines = 4,
                 colors = OutlinedTextFieldDefaults.colors(
                     // v1.9.155: composer pill gelap Telegram tanpa border.
                     focusedBorderColor = if (telegram) Color.Transparent else MuseColors.Teal,
-                    unfocusedBorderColor = if (telegram) Color.Transparent else MuseColors.Teal,
-                    focusedContainerColor = if (telegram) Color(0xFF17212B) else Color.Transparent,
-                    unfocusedContainerColor = if (telegram) Color(0xFF17212B) else Color.Transparent,
+                    unfocusedBorderColor = if (telegram) Color.Transparent else MuseColors.Teal.copy(alpha = 0.4f),
+                    focusedContainerColor = if (telegram) Color(0xFF17212B) else Color.White.copy(alpha = 0.03f),
+                    unfocusedContainerColor = if (telegram) Color(0xFF17212B) else Color.White.copy(alpha = 0.03f),
                     focusedTextColor = MuseColors.TextPrimary,
                     unfocusedTextColor = MuseColors.TextPrimary,
                     cursorColor = MuseColors.Teal
@@ -3697,18 +3806,19 @@ private fun GroupComposer(
                 },
                 shape = CircleShape,
                 // v1.9.155: tombol kirim lingkaran biru Telegram.
-                color = if (telegram) Color(0xFF2AABEE) else Color.Transparent,
-                border = if (telegram) null else BorderStroke(1.5.dp, MuseColors.Teal),
+                // Mused v0.1.1: tombol kirim emas 44dp gaya simulasi.
+                color = if (telegram) Color(0xFF2AABEE) else MuseColors.Pill,
+                border = null,
                 shadowElevation = 0.dp
             ) {
                 Box(
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(if (telegram) 48.dp else 44.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = "Kirim",
-                        tint = if (telegram) Color.White else MuseColors.Teal,
+                        tint = if (telegram) Color.White else MuseColors.OnPill,
                         modifier = Modifier.size(20.dp)
                     )
                 }

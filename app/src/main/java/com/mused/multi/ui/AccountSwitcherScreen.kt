@@ -19,6 +19,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +31,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,11 +50,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -105,8 +105,10 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -300,7 +302,8 @@ fun AccountSwitcherScreen(
                         onShareTechLog = onShareTechLog,
                         onOpenPrivateSender = onOpenPrivateSender,
                         onChangeAccountPhoto = onChangeAccountPhoto,
-                        onChangeSenderPhoto = onChangeSenderPhoto
+                        onChangeSenderPhoto = onChangeSenderPhoto,
+                        onBroadcastPrivate = onBroadcastPrivate
                     ) }
 
                     HomeTab.MONITOR -> MonitorPage(
@@ -319,7 +322,8 @@ fun AccountSwitcherScreen(
                         onOpenAccount = onOpenAccount,
                         onCloseWarmTab = onCloseWarmTab,
                         onCloseAllWarmTabs = onCloseAllWarmTabs,
-                        onResetSession = { resettingAccount = it }
+                        onResetSession = { resettingAccount = it },
+                        dailyActivity = dailyActivity
                     )
                 }
             }
@@ -500,10 +504,13 @@ private fun NocturneHomePage(
     val attention = accounts.filter {
         (it.usageQuota?.weeklyUsedPercent ?: 0) >= 90 || it.sessionExpired
     }
+    // Mused v0.1.1: posisi satelit persis simulasi Nocturne — fraksi
+    // kiri/atas kartu orbit (Auriga, Vega, Lyra, Orion, Cassia, Cygnus).
     val positions = listOf(
-        (-118).dp to (-58).dp, 108.dp to (-66).dp, 132.dp to 28.dp,
-        58.dp to 72.dp, (-72).dp to 70.dp, (-138).dp to 8.dp
+        0.16f to 0.26f, 0.76f to 0.18f, 0.86f to 0.58f,
+        0.62f to 0.80f, 0.24f to 0.78f, 0.06f to 0.55f
     )
+    var sheetAccount by remember { mutableStateOf<MuseAccount?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -511,92 +518,118 @@ private fun NocturneHomePage(
             .padding(horizontal = 20.dp)
             .padding(top = 18.dp, bottom = 130.dp)
     ) {
-        Text(
-            text = "✦ SEMUA AKUN DALAM SATU ORBIT",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 10.sp, fontWeight = FontWeight.ExtraBold
-            ),
-            color = MuseColors.Teal
+        // Mused v0.1.1: header editorial simulasi — sapaan jam + judul
+        // "Konstelasi Muse Anda" (Muse emas miring) + lingkaran "B".
+        NocturneHeader(
+            kicker = nocturneGreetingKicker(),
+            titleFirst = "Konstelasi ",
+            titleGold = "Muse",
+            titleRest = " Anda",
+            rightText = "B"
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Konstelasi Muse Anda",
-            style = MaterialTheme.typography.displaySmall,
-            color = MuseColors.TextPrimary
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        // Orbit: dua cincin + inti + satelit akun (ketuk = buka akun).
-        Box(
+        // Mused v0.1.1: orbit simulasi — caption kiri atas, cincin
+        // 120dp solid + 196dp putus-putus di tengah 50%/54%, inti
+        // jumlah sesi aktif, satelit di posisi fraksi simulasi.
+        // Ketuk satelit = detail sheet (bukan langsung buka akun).
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(196.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(MuseColors.SurfaceWhite)
-                .border(1.dp, MuseColors.Teal.copy(alpha = 0.28f), RoundedCornerShape(28.dp)),
-            contentAlignment = Alignment.Center
+                .border(1.dp, MuseColors.Teal.copy(alpha = 0.28f), RoundedCornerShape(28.dp))
         ) {
-            Box(
-                modifier = Modifier
-                    .size(196.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, MuseColors.Teal.copy(alpha = 0.22f), CircleShape)
+            val cardW = maxWidth
+            val centerX = cardW * 0.5f
+            val centerY = 196.dp * 0.54f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = MuseColors.Teal.copy(alpha = 0.22f),
+                    radius = 60.dp.toPx(),
+                    center = Offset(centerX.toPx(), centerY.toPx()),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawCircle(
+                    color = MuseColors.Teal.copy(alpha = 0.6f),
+                    radius = 98.dp.toPx(),
+                    center = Offset(centerX.toPx(), centerY.toPx()),
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    )
+                )
+            }
+            Text(
+                text = "✦ SEMUA AKUN DALAM SATU ORBIT",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp
+                ),
+                color = MuseColors.TextSecondary,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp)
             )
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, MuseColors.Teal.copy(alpha = 0.35f), CircleShape)
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.offset(
+                    x = centerX - 40.dp,
+                    y = centerY - 30.dp
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = "${active.size}",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
                     color = MuseColors.TealInk
                 )
                 Text(
                     text = "SESI AKTIF",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 2.4.sp
+                    ),
                     color = MuseColors.TextSecondary
                 )
             }
             accounts.take(6).forEachIndexed { i, account ->
-                val (ox, oy) = positions[i % positions.size]
+                val (fx, fy) = positions[i % positions.size]
                 Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .offset(ox, oy)
+                        .offset(
+                            x = cardW * fx - 19.dp,
+                            y = 196.dp * fy - 19.dp
+                        )
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(MuseColors.SurfaceSand)
                         .border(1.dp, MuseColors.Teal.copy(alpha = 0.4f), CircleShape)
-                        .clickable { onOpenAccount(account) },
+                        .clickable { sheetAccount = account },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = account.initials,
                         style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         ),
                         color = MuseColors.TealInk
                     )
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(9.dp)
+                            .align(Alignment.TopEnd)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(
                                 if (account.sessionExpired) MuseColors.DangerRed
-                                else MuseColors.Teal
+                                else Color(0xFF7FD6A8)
                             )
                     )
                 }
             }
         }
         Spacer(modifier = Modifier.height(14.dp))
-        // Statistik 3 kolom.
+        // Mused v0.1.1: statistik 3 sel ber-border gaya simulasi.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             listOf(
                 "${accounts.size}" to "AKUN",
@@ -604,8 +637,17 @@ private fun NocturneHomePage(
                 "${hot.size}" to "KUOTA ≥90%"
             ).forEach { (value, label) ->
                 Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White.copy(alpha = 0.02f))
+                        .border(
+                            1.dp,
+                            MuseColors.Teal.copy(alpha = 0.16f),
+                            RoundedCornerShape(20.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         text = value,
@@ -614,31 +656,22 @@ private fun NocturneHomePage(
                     )
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 1.6.sp
+                        ),
                         color = MuseColors.TextSecondary
                     )
                 }
             }
         }
         Spacer(modifier = Modifier.height(22.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Perlu perhatian",
-                style = MaterialTheme.typography.titleMedium,
-                color = MuseColors.TextPrimary
-            )
-            TextButton(onClick = { onHomeTabSelected(HomeTab.ACCOUNTS) }) {
-                Text(
-                    text = "LIHAT SEMUA →",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MuseColors.Teal
-                )
-            }
-        }
+        NocturneSectionHeader(
+            title = "Perlu perhatian",
+            actionLabel = "LIHAT SEMUA →",
+            onAction = { onHomeTabSelected(HomeTab.ACCOUNTS) }
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         if (attention.isEmpty()) {
             Text(
                 text = "Semua akun sehat ✦",
@@ -648,15 +681,11 @@ private fun NocturneHomePage(
             )
         } else {
             attention.forEach { account ->
-                NocturneAccountRow(account = account, onOpen = { onOpenAccount(account) })
+                NocturneAccountRow(account = account, onOpen = { sheetAccount = account })
             }
         }
         Spacer(modifier = Modifier.height(22.dp))
-        Text(
-            text = "Aksi cepat",
-            style = MaterialTheme.typography.titleMedium,
-            color = MuseColors.TextPrimary
-        )
+        NocturneSectionHeader(title = "Aksi cepat")
         Spacer(modifier = Modifier.height(10.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -682,6 +711,15 @@ private fun NocturneHomePage(
                 }
             }
         }
+    }
+    // Mused v0.1.1: detail sheet simulasi — dari satelit orbit dan
+    // baris "Perlu perhatian"; tombol utama membuka akun.
+    sheetAccount?.let { account ->
+        NocturneAccountSheet(
+            account = account,
+            onDismiss = { sheetAccount = null },
+            onOpenAccount = onOpenAccount
+        )
     }
 }
 
@@ -750,6 +788,118 @@ private fun NocturneAccountRow(
                 text = "$weekly%",
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp),
                 color = MuseColors.TealInk
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.06f))
+        )
+    }
+}
+
+// Mused v0.1.1: baris akun daftar Akun — visual sama seperti
+// NocturneAccountRow (avatar 48, nama, sub, bar kuota 3dp, % kanan)
+// ditambah tombol ⋮ untuk menu akun (foto/nama/titel/reset/hapus).
+// Ketuk = detail sheet (dari AccountsPage), tahan lama = menu.
+@Composable
+private fun NocturneAccountListRow(
+    account: MuseAccount,
+    isWarmInRam: Boolean,
+    hasSavedCookie: Boolean,
+    onTap: () -> Unit,
+    onRename: () -> Unit,
+    onKasihTitel: () -> Unit,
+    onReset: () -> Unit,
+    onDelete: () -> Unit,
+    onChangePhoto: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val weekly = account.usageQuota?.weeklyUsedPercent ?: 0
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = { menuExpanded = true }
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            AccountAvatar(
+                account = account,
+                label = account.label,
+                size = 48.dp,
+                ringColor = account.accentColor,
+                showRing = false
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = account.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MuseColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "muse.ai · ${if (account.sessionExpired) "Perlu login ulang" else "Sesi aktif"}" +
+                        (if (isWarmInRam) " · Warm" else "") +
+                        (if (hasSavedCookie) " · Cookie" else "") +
+                        " · sync ${account.usageQuota?.syncedAtText?.ifBlank { null } ?: account.lastOpenedText}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MuseColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White.copy(alpha = 0.09f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((weekly / 100f).coerceIn(0.03f, 1f))
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(
+                                if (weekly >= 90) MuseColors.DangerRed else MuseColors.Teal
+                            )
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "$weekly%",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp),
+                    color = MuseColors.TealInk
+                )
+                Text(
+                    text = "WEEKLY",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 9.sp,
+                        letterSpacing = 1.8.sp
+                    ),
+                    color = MuseColors.TextMuted
+                )
+            }
+            AccountCardMenu(
+                account = account,
+                expanded = menuExpanded,
+                onExpand = { menuExpanded = true },
+                onDismiss = { menuExpanded = false },
+                onRename = onRename,
+                onKasihTitel = onKasihTitel,
+                onReset = onReset,
+                onDelete = onDelete,
+                onChangePhoto = onChangePhoto,
+                compact = true
             )
         }
         Box(
@@ -845,6 +995,11 @@ private fun AccountsPage(
         broadcastText = ""
     }
     val maxOpens = remember(accounts) { accounts.maxOfOrNull { it.openCount }?.coerceAtLeast(1) ?: 1 }
+    // Mused v0.1.1: cari + filter gaya simulasi Akun (Semua / Sesi
+    // aktif / Kuota ≥90% / Perlu login) + detail sheet akun.
+    var akunQuery by remember { mutableStateOf("") }
+    var simFilter by remember { mutableStateOf("all") }
+    var sheetAccount by remember { mutableStateOf<MuseAccount?>(null) }
 
     val filteredAccounts = remember(accounts, selectedFilter) {
         when (selectedFilter) {
@@ -857,7 +1012,9 @@ private fun AccountsPage(
     // v1.9.42: susun ulang kartu profil — tekan lama kartu sampai
     // bergoyang, lalu geser ke posisi yang dimau (Yagi: "tekan lama
     // bergoyang geser untuk menyesuaikan lokasi / mengurut").
-    val gridState = rememberLazyGridState()
+    // Mused v0.1.1: daftar Akun satu kolom gaya simulasi (dulu grid
+    // kartu 1/2/3 kolom) — state list untuk reorder baris.
+    val gridState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
     var reordering by remember { mutableStateOf(false) }
     var draggingId by remember { mutableStateOf<String?>(null) }
@@ -867,6 +1024,21 @@ private fun AccountsPage(
         if (draggingId == null) {
             displayAccounts.clear()
             displayAccounts.addAll(filteredAccounts)
+        }
+    }
+    // Mused v0.1.1: daftar tampil = displayAccounts + filter simulasi.
+    val shownAccounts = remember(displayAccounts.toList(), akunQuery, simFilter, selectedFilter) {
+        if (selectedFilter != AccountFilter.ALL) displayAccounts
+        else displayAccounts.filter { account ->
+            val q = akunQuery.trim()
+            val matchQuery = q.isEmpty() || account.label.contains(q, ignoreCase = true)
+            val matchFilter = when (simFilter) {
+                "active" -> !account.sessionExpired
+                "hot" -> (account.usageQuota?.weeklyUsedPercent ?: 0) >= 90
+                "relogin" -> account.sessionExpired
+                else -> true
+            }
+            matchQuery && matchFilter
         }
     }
     val wiggleTransition = rememberInfiniteTransition(label = "wiggle")
@@ -924,83 +1096,37 @@ private fun AccountsPage(
         return if (target >= 0 && target != currentIndex) target else null
     }
 
-    // v1.9.144: Card style = tata letak kotak halaman utama.
-    // Card 1 = 1 kolom lebar, Card 2 = 2 kolom (sekarang),
-    // Card 3 = 3 kolom kecil.
-    val cardLayout = CardStyleState.current
-    val gridColumns = when (cardLayout) {
-        CardStyle.CARD1 -> 1
-        CardStyle.CARD2 -> 2
-        CardStyle.CARD3 -> 3
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(gridColumns),
+    // Mused v0.1.1: satu kolom daftar tanpa kartu gaya simulasi
+    // (dulu grid kartu Card 1/2/3) — padding bawah 118dp supaya
+    // nav orb melayang tidak menutupi baris terakhir.
+    LazyColumn(
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = 112.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(if (selectedFilter == AccountFilter.PRIVATE_CHAT) 6.dp else if (cardLayout == CardStyle.CARD3) 8.dp else 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (cardLayout == CardStyle.CARD3) 8.dp else 12.dp)
+            start = 20.dp,
+            end = 20.dp,
+            top = 10.dp,
+            bottom = 118.dp
+        )
     ) {
-        item(key = "accounts_header", span = { GridItemSpan(gridColumns) }, contentType = "header") {
-            MonitorHeaderBlock(
-                eyebrow = "CONSOLE",
-                title = "MUSE MULTI",
-                telemetry = telemetry,
-                onRefresh = onRefreshTelemetry
+        // Mused v0.1.1: header editorial simulasi Akun.
+        item(key = "accounts_header", contentType = "header") {
+            NocturneHeader(
+                kicker = "DAFTAR AKUN",
+                titleFirst = "Semua ",
+                titleGold = "Muse",
+                titleRest = "",
+                rightText = "${accounts.size}"
             )
         }
 
-        item(key = "filter_section", span = { GridItemSpan(gridColumns) }, contentType = "filter_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Node Profil Akun",
-                        style = MaterialTheme.typography.titleMedium,
-                        // v1.9.69: judul seksi ikut warna tema (TealInk).
-                        color = MuseColors.TealInk
-                    )
-                    if (reordering) {
-                        Surface(
-                            onClick = { reordering = false },
-                            shape = CircleShape,
-                            color = MuseColors.Teal,
-                            border = BorderStroke(1.dp, MuseColors.BorderSubtle)
-                        ) {
-                            Text(
-                                text = "Selesai",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MuseColors.OnTeal,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = MuseColors.SurfaceWhite,
-                            border = BorderStroke(1.dp, MuseColors.BorderSubtle)
-                        ) {
-                            Text(
-                                text = if (selectedFilter == AccountFilter.PROJECT) "$projectCount grup"
-                                    else "${filteredAccounts.size}/${accounts.size} profil",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MuseColors.TealInk,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-
+        // Mused v0.1.1: filter gaya simulasi — pil mode (Chat pribadi /
+        // Grup / Semua) + search pill + chip Semua / Sesi aktif /
+        // Kuota ≥90% / Perlu login. Fungsi mode lama tetap.
+        item(key = "filter_section", contentType = "filter_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DarkPillFilterDock(
                     selectedFilter = selectedFilter,
                     allCount = accounts.size,
@@ -1009,12 +1135,55 @@ private fun AccountsPage(
                     onFilterSelected = onFilterSelected
                 )
 
-                if (reordering) {
-                    Text(
-                        text = "Geser kartu untuk mengurutkan • ketuk Selesai kalau sudah",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = MuseColors.TextSecondary
+                if (selectedFilter == AccountFilter.ALL) {
+                    NocturneSearchPill(
+                        query = akunQuery,
+                        onQueryChange = { akunQuery = it },
+                        placeholder = "Cari nama akun…"
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf(
+                            "all" to "Semua",
+                            "active" to "Sesi aktif",
+                            "hot" to "Kuota ≥90%",
+                            "relogin" to "Perlu login"
+                        ).forEach { (id, label) ->
+                            NocturneFilterChip(
+                                label = label,
+                                selected = simFilter == id,
+                                onClick = { simFilter = id }
+                            )
+                        }
+                    }
+                }
+
+                if (reordering) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Geser baris untuk mengurutkan",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MuseColors.TextSecondary
+                        )
+                        Surface(
+                            onClick = { reordering = false },
+                            shape = CircleShape,
+                            color = MuseColors.Teal
+                        ) {
+                            Text(
+                                text = "Selesai",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MuseColors.OnTeal,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1022,7 +1191,7 @@ private fun AccountsPage(
         if (selectedFilter == AccountFilter.PROJECT) {
             // v1.9.179: tab "Grup" — daftar grup seperti halaman Grup,
             // bukan form Buat grup Project.
-            item(key = "group_tab_header", span = { GridItemSpan(gridColumns) }, contentType = "group_tab_header") {
+            item(key = "group_tab_header", contentType = "group_tab_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1092,7 +1261,7 @@ private fun AccountsPage(
             }
             val tabGroups = groups.filter { it.privateAccountId == null }
             if (tabGroups.isEmpty()) {
-                item(key = "group_tab_empty", span = { GridItemSpan(gridColumns) }, contentType = "group_tab_empty") {
+                item(key = "group_tab_empty", contentType = "group_tab_empty") {
                     Text(
                         text = "Belum ada grup. Tekan Buat Grup, beri nama, lalu pilih akun anggotanya.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -1100,7 +1269,7 @@ private fun AccountsPage(
                     )
                 }
             } else {
-                items(items = tabGroups, key = { it.id }, span = { GridItemSpan(gridColumns) }, contentType = { "group_tab_card" }) { group ->
+                items(items = tabGroups, key = { it.id }, contentType = { "group_tab_card" }) { group ->
                     GroupCard(
                         group = group,
                         members = accounts.filter { it.id in group.memberIds },
@@ -1115,15 +1284,33 @@ private fun AccountsPage(
                     )
                 }
             }
-        } else if (filteredAccounts.isEmpty() &&
+        } else if ((if (selectedFilter == AccountFilter.ALL) shownAccounts else filteredAccounts).isEmpty() &&
             !(selectedFilter == AccountFilter.PRIVATE_CHAT &&
                 groups.any { it.privateAccountId?.startsWith("bridge:") == true })
         ) {
-            item(key = "empty_state", span = { GridItemSpan(gridColumns) }, contentType = "empty_state") {
-                EmptyAccountsCard(
-                    isFiltered = selectedFilter != AccountFilter.ALL,
-                    onAddClick = onAddAccountClick
-                )
+            // Mused v0.1.1: empty state tanpa kartu, gaya simulasi.
+            item(key = "empty_state", contentType = "empty_state") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 44.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Tidak ada akun yang cocok.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MuseColors.TextSecondary
+                    )
+                    if (selectedFilter == AccountFilter.ALL) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "＋ Tambah akun",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MuseColors.Teal,
+                            modifier = Modifier.clickable { onAddAccountClick() }
+                        )
+                    }
+                }
             }
         } else if (selectedFilter == AccountFilter.PRIVATE_CHAT) {
             // v1.9.179: daftar Chat pribadi satu daftar (akun lokal +
@@ -1140,7 +1327,7 @@ private fun AccountsPage(
                     .sortedByDescending { it.first in pinnedPrivateKeys }
             }
             if (privateSelectMode) {
-                item(key = "private_select_panel", span = { GridItemSpan(gridColumns) }, contentType = "private_select_panel") {
+                item(key = "private_select_panel", contentType = "private_select_panel") {
                     Surface(shape = RoundedCornerShape(16.dp), color = MuseColors.SurfaceWhite, border = BorderStroke(1.dp, MuseColors.BorderSubtle), modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -1265,7 +1452,7 @@ private fun AccountsPage(
                     }
                 }
             }
-            items(items = privateEntries, key = { it.first }, span = { GridItemSpan(gridColumns) }, contentType = { "private_chat_row" }) { entry ->
+            items(items = privateEntries, key = { it.first }, contentType = { "private_chat_row" }) { entry ->
                 val key = entry.first
                 val account = entry.second
                 val privateGroup = entry.third
@@ -1274,15 +1461,13 @@ private fun AccountsPage(
                     it.groupId == if (account != null) "private_${account.id}" else privateGroup?.id
                 }
                 val selected = key in selectedPrivateKeys
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(
-                        if (selected) 2.dp else 1.dp,
-                        if (selected) MuseColors.Teal else MuseColors.BorderSubtle
-                    ),
+                // Mused v0.1.1: baris chat pribadi tanpa kartu.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(
+                            if (selected) MuseColors.Teal.copy(alpha = 0.08f) else Color.Transparent
+                        )
                         .combinedClickable(
                             onClick = {
                                 if (privateSelectMode) {
@@ -1303,7 +1488,7 @@ private fun AccountsPage(
                             }
                         )
                 ) {
-                    Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.padding(horizontal = 2.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AccountAvatar(
                             account = account, label = name, size = 40.dp,
                             ringColor = account?.accentColor ?: MuseColors.Teal,
@@ -1368,13 +1553,19 @@ private fun AccountsPage(
                             )
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.06f))
+                    )
                 }
             }
         } else {
             items(
-                items = displayAccounts,
+                items = shownAccounts,
                 key = { it.id },
-                contentType = { "account_card" }
+                contentType = { "account_row" }
             ) { account ->
                 val isDragging = draggingId == account.id
                 Box(
@@ -1420,14 +1611,14 @@ private fun AccountsPage(
                             )
                         }
                 ) {
-                    AccountProfileCard(
-                        layout = cardLayout,
+                    // Mused v0.1.1: baris tanpa kartu gaya simulasi —
+                    // ketuk = detail sheet, ⋮ / tahan lama = menu akun.
+                    NocturneAccountListRow(
                         account = account,
                         isWarmInRam = account.id in warmAccountIds,
                         hasSavedCookie = account.id in cookieAccountIds,
-                        maxOpens = maxOpens,
-                        onOpen = {
-                            if (reordering) reordering = false else onOpenAccount(account)
+                        onTap = {
+                            if (reordering) reordering = false else sheetAccount = account
                         },
                         onRename = { onRename(account) },
                         onKasihTitel = { onKasihTitel(account) },
@@ -1498,6 +1689,15 @@ private fun AccountsPage(
             dismissButton = {
                 TextButton(onClick = { confirmDeleteSelected = false }) { Text("Batal") }
             }
+        )
+    }
+
+    // Mused v0.1.1: detail sheet simulasi dari baris akun.
+    sheetAccount?.let { account ->
+        NocturneAccountSheet(
+            account = account,
+            onDismiss = { sheetAccount = null },
+            onOpenAccount = onOpenAccount
         )
     }
 
@@ -1851,17 +2051,18 @@ private fun DarkPillFilterDock(
     projectCount: Int,
     onFilterSelected: (AccountFilter) -> Unit
 ) {
+    // Mused v0.1.1: pil mode gaya simulasi — transparan + border
+    // emas, yang dipilih latar emas.
     Surface(
         shape = CircleShape,
-        // v1.9.160: bar filter kembali aksen terang tema.
-        color = MuseColors.Teal,
+        color = Color.Transparent,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AccountFilter.entries.forEach { filter ->
                 val selected = filter == selectedFilter
@@ -1876,10 +2077,12 @@ private fun DarkPillFilterDock(
                         .weight(1f)
                         .height(32.dp)
                         .clip(CircleShape)
-                        // v1.9.57: yang dipilih pil warna tema; yang tidak
-                        // dipilih pilnya warna background utama (CanvasBg
-                        // navy gelap) — bukan transparan/tosca.
-                        .background(if (selected) MuseColors.Pill else MuseColors.CanvasBg)
+                        .background(if (selected) MuseColors.Pill else Color.Transparent)
+                        .border(
+                            1.dp,
+                            if (selected) MuseColors.Pill else MuseColors.Teal.copy(alpha = 0.16f),
+                            CircleShape
+                        )
                         .clickable { onFilterSelected(filter) },
                     contentAlignment = Alignment.Center
                 ) {

@@ -55,6 +55,8 @@ fun SessionsPage(
     onCloseWarmTab: (MuseAccount) -> Unit,
     onCloseAllWarmTabs: () -> Unit,
     onResetSession: (MuseAccount) -> Unit,
+    // Mused v0.1.1: grafik 7 hari simulasi Aktivitas.
+    dailyActivity: List<DailyActivityPoint> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val warmAccounts = remember(accounts, warmAccountIds) {
@@ -63,6 +65,11 @@ fun SessionsPage(
     val cookieAccounts = remember(accounts, cookieAccountIds) {
         accounts.filter { it.id in cookieAccountIds }
     }
+
+    val topAccounts = remember(accounts) {
+        accounts.sortedByDescending { it.openCount }.take(5)
+    }
+    val topMax = (topAccounts.firstOrNull()?.openCount ?: 1).coerceAtLeast(1)
 
     LazyColumn(
         modifier = modifier
@@ -77,134 +84,123 @@ fun SessionsPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "sessions_header", contentType = "header") {
-            MonitorHeaderBlock(
-                eyebrow = "7 HARI TERAKHIR",
-                title = "AKTIVITAS",
-                telemetry = telemetry,
-                onRefresh = onRefreshTelemetry
+            // Mused v0.1.1: header editorial simulasi Nocturne.
+            NocturneHeader(
+                kicker = "STATISTIK AKTIVITAS",
+                titleFirst = "Aktivitas ",
+                titleGold = "Akun",
+                rightText = "${accounts.size}"
             )
         }
 
+        item(key = "top5_head", contentType = "section_header") {
+            NocturneSectionHeader(title = "Top 5 akun")
+        }
+        if (topAccounts.isEmpty()) {
+            item(key = "top5_empty", contentType = "empty") {
+                Text(
+                    text = "Belum ada aktivitas akun.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MuseColors.TextSecondary
+                )
+            }
+        } else {
+            items(
+                items = topAccounts,
+                key = { "top_${it.id}" },
+                contentType = { "rank_row" }
+            ) { account ->
+                val rank = topAccounts.indexOf(account) + 1
+                NocturneRankRow(
+                    rank = rank,
+                    name = account.label,
+                    sub = "${formatCompactDuration(account.totalSessionSeconds)} • ${account.lastOpenedText}",
+                    percent = account.openCount.toFloat() / topMax,
+                    valueText = "${account.openCount}×",
+                    hot = (account.usageQuota?.weeklyUsedPercent ?: 0) >= 90
+                )
+            }
+        }
+
+        if (dailyActivity.isNotEmpty()) {
+            item(key = "week_head", contentType = "section_header") {
+                NocturneSectionHeader(title = "7 hari terakhir")
+            }
+            item(key = "week_chart", contentType = "chart") {
+                NocturneWeekChart(points = dailyActivity)
+            }
+        }
+
+        item(key = "quota_head", contentType = "section_header") {
+            NocturneSectionHeader(title = "Kuota & sesi")
+        }
+
         item(key = "ram_summary", contentType = "summary") {
-            BentoCard(
-                shape = RoundedCornerShape(24.dp),
-                containerColor = MuseColors.LavenderBg,
-                borderColor = MuseColors.LavenderSoft,
-                shadowElevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = "Tab Aktif di RAM",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MuseColors.TextPrimary
+                    )
+                    if (warmAccounts.isNotEmpty()) {
+                        Surface(
+                            onClick = onCloseAllWarmTabs,
+                            shape = RoundedCornerShape(999.dp),
+                            color = MuseColors.Pill
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Memory,
+                                    imageVector = Icons.Rounded.CleaningServices,
                                     contentDescription = null,
-                                    tint = MuseColors.LavenderDeep,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Tab Aktif di RAM",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MuseColors.Ink
+                                    tint = MuseColors.OnPill,
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "${warmAccounts.size} WebView terbuka • Heap ${telemetry.appHeapUsedMb}/${telemetry.appHeapMaxMb} MB",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MuseColors.TextSecondary
+                                    text = "Bebaskan",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MuseColors.OnPill
                                 )
-                            }
-                        }
-
-                        if (warmAccounts.isNotEmpty()) {
-                            Surface(
-                                onClick = onCloseAllWarmTabs,
-                                shape = CircleShape,
-                                color = MuseColors.Yellow,
-                                border = BorderStroke(1.5.dp, MuseColors.Ink)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CleaningServices,
-                                        contentDescription = null,
-                                        tint = MuseColors.Ink,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Bebaskan",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MuseColors.Ink
-                                    )
-                                }
                             }
                         }
                     }
-
-                    Text(
-                        text = "Menutup tab RAM melepaskan memori WebView tanpa menghapus cookie login akun.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MuseColors.LavenderDeep
-                    )
                 }
+                Text(
+                    text = "${warmAccounts.size} WebView terbuka • Heap ${telemetry.appHeapUsedMb}/${telemetry.appHeapMaxMb} MB — menutup tab RAM melepaskan memori WebView tanpa menghapus cookie login akun.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MuseColors.TextSecondary
+                )
             }
         }
 
         if (warmAccounts.isEmpty()) {
             item(key = "no_warm", contentType = "empty") {
-                BentoCard(
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MuseColors.SurfaceWhite,
-                    borderColor = MuseColors.BorderSubtle,
-                    shadowElevation = 0.dp
-                ) {
-                    Text(
-                        text = "Belum ada tab WebView yang sedang aktif di RAM.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MuseColors.TextSecondary,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
+                Text(
+                    text = "Belum ada tab WebView yang sedang aktif di RAM.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MuseColors.TextSecondary
+                )
             }
         } else {
             items(
                 items = warmAccounts,
                 key = { "warm_${it.id}" },
-                contentType = { "warm_card" }
+                contentType = { "warm_row" }
             ) { account ->
-                BentoCard(
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MuseColors.SurfaceWhite,
-                    borderColor = account.accentColor,
-                    borderWidth = 1.5.dp,
-                    shadowElevation = 0.dp
-                ) {
+                // Mused v0.1.1: baris tanpa kartu gaya simulasi.
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -215,12 +211,11 @@ fun SessionsPage(
                             ringColor = account.accentColor,
                             shape = RoundedCornerShape(12.dp)
                         )
-
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = account.label,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MuseColors.Ink,
+                                color = MuseColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -231,122 +226,80 @@ fun SessionsPage(
                                 maxLines = 1
                             )
                         }
-
                         Surface(
                             onClick = { onOpenAccount(account) },
                             shape = CircleShape,
-                            color = MuseColors.Teal
+                            color = MuseColors.Pill
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .height(34.dp)
-                                    .padding(horizontal = 12.dp),
+                                modifier = Modifier.size(38.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = "Buka ${account.label}",
-                                    tint = MuseColors.OnTeal,
+                                    tint = MuseColors.OnPill,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-
                         Surface(
                             onClick = { onCloseWarmTab(account) },
                             shape = CircleShape,
-                            color = MuseColors.PinkBg,
-                            border = BorderStroke(1.dp, MuseColors.PinkSoft)
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, MuseColors.Teal.copy(alpha = 0.16f))
                         ) {
                             Box(
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(38.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Tutup tab RAM ${account.label}",
-                                    tint = MuseColors.PinkDeep,
+                                    tint = MuseColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
-
-        item(key = "cookie_section_header", contentType = "section_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Cookie Login Tersimpan",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MuseColors.Ink
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MuseColors.TealBg
-                ) {
-                    Text(
-                        text = "${cookieAccounts.size}/${accounts.size} profil",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MuseColors.TealInk,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.06f))
                     )
                 }
             }
         }
 
+        item(key = "cookie_section_header", contentType = "section_header") {
+            NocturneSectionHeader(
+                title = "Cookie Login Tersimpan",
+                actionLabel = "${cookieAccounts.size}/${accounts.size} profil",
+                onAction = {}
+            )
+        }
+
         if (cookieAccounts.isEmpty()) {
             item(key = "no_cookies", contentType = "empty") {
-                BentoCard(
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MuseColors.TealBg,
-                    borderColor = MuseColors.TealSoft,
-                    shadowElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = MuseColors.TealInk,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Belum ada profil yang menyimpan cookie login muse.ai.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MuseColors.TealInk
-                        )
-                    }
-                }
+                Text(
+                    text = "Belum ada profil yang menyimpan cookie login muse.ai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MuseColors.TextSecondary
+                )
             }
         } else {
             items(
                 items = cookieAccounts,
                 key = { "cookie_${it.id}" },
-                contentType = { "cookie_card" }
+                contentType = { "cookie_row" }
             ) { account ->
-                BentoCard(
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MuseColors.SurfaceWhite,
-                    borderColor = MuseColors.BorderSubtle,
-                    shadowElevation = 0.dp
-                ) {
+                // Mused v0.1.1: baris tanpa kartu gaya simulasi.
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -354,22 +307,21 @@ fun SessionsPage(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MuseColors.TealBg),
+                                .background(MuseColors.Teal.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
-                                tint = MuseColors.TealInk,
+                                tint = MuseColors.Teal,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = account.label,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MuseColors.Ink,
+                                color = MuseColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -381,64 +333,57 @@ fun SessionsPage(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-
                         Surface(
                             onClick = { onResetSession(account) },
-                            shape = CircleShape,
-                            color = MuseColors.OrangeBg,
-                            border = BorderStroke(1.dp, MuseColors.OrangeSoft)
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, MuseColors.Teal.copy(alpha = 0.16f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = null,
-                                    tint = MuseColors.OrangeInk,
+                                    tint = MuseColors.Teal,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "Reset",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MuseColors.OrangeInk
+                                    color = MuseColors.Teal
                                 )
                             }
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.06f))
+                    )
                 }
             }
         }
 
         item(key = "isolation_badge", contentType = "footer_info") {
-            BentoCard(
-                shape = RoundedCornerShape(22.dp),
-                containerColor = MuseColors.TealBg,
-                borderColor = MuseColors.TealSoft,
-                shadowElevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = if (telemetry.multiProfileSupported) {
-                            "ProfileStore Multi-Profile Aktif"
-                        } else {
-                            "Mode WebView Fallback"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MuseColors.TealInk
-                    )
-                    Text(
-                        text = "Engine WebView v${telemetry.webViewVersion} • Total data profil ${formatBytes(telemetry.profileStorageBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MuseColors.TextSecondary
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (telemetry.multiProfileSupported) {
+                        "ProfileStore Multi-Profile Aktif"
+                    } else {
+                        "Mode WebView Fallback"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MuseColors.Teal
+                )
+                Text(
+                    text = "Engine WebView v${telemetry.webViewVersion} • Total data profil ${formatBytes(telemetry.profileStorageBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MuseColors.TextSecondary
+                )
             }
         }
     }
