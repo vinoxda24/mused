@@ -486,8 +486,6 @@ fun AccountSwitcherScreen(
 // Mused v0.1.0: Home Nocturne dari simulasi — orbit konstelasi akun
 // (obsidian + champagne gold), statistik, daftar akun tanpa kartu,
 // aksi cepat. Fungsi lain tetap memakai halaman aslinya.
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun NocturneHomePage(
     accounts: List<MuseAccount>,
     groups: List<LocalGroup>,
@@ -763,6 +761,8 @@ private fun NocturneAccountRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
 private fun AccountsPage(
     accounts: List<MuseAccount>,
     selectedFilter: AccountFilter,
